@@ -22,7 +22,7 @@
           <img src="./icons/icon.svg" alt="" class="brand-logo" />
           <div>
             <h1>Pulso</h1>
-            <p class="muted">Registro privado de hábitos, metas y plan semanal</p>
+            <p class="muted">Registro privado de hábitos, ánimo, metas y plan semanal</p>
           </div>
         </div>
 
@@ -83,6 +83,15 @@
             <button type="button" id="btn-next-day" class="icon-btn-sm" aria-label="Día siguiente">›</button>
           </div>
 
+          <!-- Guided Daily Check-in CTA -->
+          <button type="button" id="btn-start-wizard" class="wizard-cta">
+            <div class="wizard-cta-main">
+              <span class="wizard-cta-title">✨ Hacer check-in guiado</span>
+              <span class="wizard-cta-sub">Te pregunto ánimo, hábitos, detonantes y cierre en 45 s</span>
+            </div>
+            <span class="wizard-cta-arrow">→</span>
+          </button>
+
           <div class="summary-strip">
             <div class="stat-mini">
               <span class="muted small">Buenos hoy</span>
@@ -93,10 +102,38 @@
               <strong id="today-bad-status">Limpio</strong>
             </div>
             <div class="stat-mini">
-              <span class="muted small">Cumplimiento</span>
-              <strong id="today-pct">0%</strong>
+              <span class="muted small">Ánimo hoy</span>
+              <strong id="today-mood-summary">—</strong>
             </div>
           </div>
+
+          <!-- Quick Mood Tracker Card -->
+          <div class="section-head">
+            <h2>Estado de ánimo</h2>
+            <span class="muted small">1 toque · activa apoyo si baja</span>
+          </div>
+          <div class="card stack-sm">
+            <div id="mood-score-picker" class="mood-picker" role="group" aria-label="Nivel de ánimo">
+              <button type="button" class="mood-btn" data-mood="1"><span>😣</span><small>1</small></button>
+              <button type="button" class="mood-btn" data-mood="2"><span>😕</span><small>2</small></button>
+              <button type="button" class="mood-btn" data-mood="3"><span>😐</span><small>3</small></button>
+              <button type="button" class="mood-btn" data-mood="4"><span>🙂</span><small>4</small></button>
+              <button type="button" class="mood-btn" data-mood="5"><span>😄</span><small>5</small></button>
+            </div>
+            <div id="mood-tags-picker" class="pill-grid">
+              <button type="button" class="chip-btn" data-mtag="tranquilo">Tranquilo</button>
+              <button type="button" class="chip-btn" data-mtag="motivado">Motivado</button>
+              <button type="button" class="chip-btn" data-mtag="agradecido">Agradecido</button>
+              <button type="button" class="chip-btn" data-mtag="cansado">Cansado</button>
+              <button type="button" class="chip-btn" data-mtag="estresado">Estresado</button>
+              <button type="button" class="chip-btn" data-mtag="ansioso">Ansioso</button>
+              <button type="button" class="chip-btn" data-mtag="bajoneado">Bajoneado</button>
+              <button type="button" class="chip-btn" data-mtag="irritado">Irritado</button>
+            </div>
+          </div>
+
+          <!-- Dynamic Action Kit (visible when mood is low/negative) -->
+          <div id="mood-action-kit" class="action-kit hidden"></div>
 
           <div class="section-head">
             <h2>Buenos hábitos</h2>
@@ -111,7 +148,7 @@
           <div id="bad-habits-list" class="habit-list"></div>
 
           <div class="section-head">
-            <h2>Check-in del día</h2>
+            <h2>Nota y cuerpo</h2>
             <span class="muted small">Opcional · auto-guardado</span>
           </div>
           <div class="card stack-md">
@@ -154,8 +191,8 @@
               <strong id="kpi-clean-7d">—</strong>
             </div>
             <div class="card kpi-card">
-              <span class="muted small">Sesiones gym</span>
-              <strong id="kpi-gym-count">—</strong>
+              <span class="muted small">Ánimo prom. (7d)</span>
+              <strong id="kpi-mood-7d">—</strong>
             </div>
             <div class="card kpi-card">
               <span class="muted small">Último peso</span>
@@ -164,8 +201,14 @@
           </div>
 
           <div class="section-head">
-            <h2>Últimos 14 días</h2>
-            <span class="muted small">Constancia por hábito</span>
+            <h2>Ánimo (últimos 14 días)</h2>
+            <span class="muted small">Verde = alto · Coral = bajo</span>
+          </div>
+          <div id="mood-trend-box" class="card stack-sm"></div>
+
+          <div class="section-head">
+            <h2>Hábitos (últimos 14 días)</h2>
+            <span class="muted small">Constancia diaria</span>
           </div>
           <div id="heatmap-list" class="card stack-sm"></div>
 
@@ -177,7 +220,7 @@
 
           <div class="section-head">
             <h2>Gimnasio (Calendar)</h2>
-            <span class="muted small">Tiempo, rutina y lugar</span>
+            <span class="muted small" id="kpi-gym-count-sub"></span>
           </div>
           <div id="gym-list" class="stack-sm"></div>
 
@@ -188,25 +231,46 @@
           <div id="finance-box" class="stack-sm"></div>
         </section>
 
-        <!-- TAB 3: METAS Y PLAN -->
-        <section id="panel-plan" class="panel" aria-label="Metas y Plan Semanal">
-          <div class="section-head">
-            <h2>Plan de acción semanal</h2>
-            <span id="plan-week-badge" class="badge"></span>
+        <!-- TAB 3: PLAN, METAS Y SESIONES -->
+        <section id="panel-plan" class="panel" aria-label="Plan, Metas y Sesiones">
+          <div class="auth-tabs" role="tablist">
+            <button type="button" id="subtab-plan" class="seg-btn active" role="tab" aria-selected="true">Plan y Metas</button>
+            <button type="button" id="subtab-sessions" class="seg-btn" role="tab" aria-selected="false">Sesiones</button>
           </div>
-          <div id="weekly-plan-box" class="card stack-md"></div>
 
-          <div class="section-head">
-            <h2>Mis enfoques y metas</h2>
-            <button type="button" id="btn-open-goal-modal" class="btn btn-primary btn-xs">+ Nuevo</button>
+          <!-- Sub-panel A: Weekly Plan & Goals -->
+          <div id="subpanel-plan" class="stack-md">
+            <div class="section-head">
+              <h2>Plan de acción semanal</h2>
+              <span id="plan-week-badge" class="badge"></span>
+            </div>
+            <div id="weekly-plan-box" class="card stack-md"></div>
+
+            <div class="section-head">
+              <h2>Mis enfoques y metas</h2>
+              <button type="button" id="btn-open-goal-modal" class="btn btn-primary btn-xs">+ Nuevo</button>
+            </div>
+            <div class="filter-bar" id="goal-filters">
+              <button type="button" class="chip-btn active" data-horizon="all">Todas</button>
+              <button type="button" class="chip-btn" data-horizon="weekly">Semana</button>
+              <button type="button" class="chip-btn" data-horizon="monthly">Mes</button>
+              <button type="button" class="chip-btn" data-horizon="long_term">Largo plazo</button>
+            </div>
+            <div id="goals-list" class="stack-sm"></div>
           </div>
-          <div class="filter-bar" id="goal-filters">
-            <button type="button" class="chip-btn active" data-horizon="all">Todas</button>
-            <button type="button" class="chip-btn" data-horizon="weekly">Semana</button>
-            <button type="button" class="chip-btn" data-horizon="monthly">Mes</button>
-            <button type="button" class="chip-btn" data-horizon="long_term">Largo plazo</button>
+
+          <!-- Sub-panel B: Private Sessions -->
+          <div id="subpanel-sessions" class="stack-md hidden">
+            <div class="section-head">
+              <h2 id="sessions-heading">Sesiones con psicóloga</h2>
+              <button type="button" id="btn-open-session-modal" class="btn btn-primary btn-xs">+ Sesión</button>
+            </div>
+            <p class="muted small" style="margin:0;">
+              Las herramientas que anotes aquí alimentan automáticamente tu <strong>Kit de acción rápida</strong> cuando registres ánimo bajo (100% privado, solo en tu cuenta).
+            </p>
+            <div id="next-session-callout" class="card hidden stack-sm"></div>
+            <div id="sessions-list" class="stack-sm"></div>
           </div>
-          <div id="goals-list" class="stack-sm"></div>
         </section>
 
         <!-- TAB 4: HÁBITOS Y AJUSTES -->
@@ -218,7 +282,7 @@
           <div id="manage-habits-list" class="stack-sm"></div>
 
           <div class="section-head">
-            <h2>Sincronización y cuenta</h2>
+            <h2>Sincronización, respaldo y cuenta</h2>
           </div>
           <div class="card stack-md">
             <div class="row-between">
@@ -227,6 +291,13 @@
                 <div id="sync-detail" class="muted small">Todo al día</div>
               </div>
               <button type="button" id="btn-sync-now" class="btn btn-secondary btn-sm">Sincronizar</button>
+            </div>
+            <div class="row-between">
+              <div>
+                <div class="strong">Respaldo completo en Excel</div>
+                <div class="muted small">Descarga todas tus tablas (.xlsx) incluso sin señal</div>
+              </div>
+              <button type="button" id="btn-export-xlsx" class="btn btn-primary btn-sm">Excel (.xlsx)</button>
             </div>
             <label class="toggle-row">
               <span>Iniciar siempre en modo discreto</span>
@@ -259,6 +330,26 @@
           <span>Hábitos</span>
         </button>
       </nav>
+    </div>
+
+    <!-- Modal: Guided Daily Check-in Wizard -->
+    <div id="modal-wizard" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="modal-wizard"></div>
+      <div class="sheet stack-md">
+        <div class="row-between">
+          <div>
+            <div id="wizard-step-label" class="small muted">Paso 1 de 4</div>
+            <h3 id="wizard-title">¿Cómo está tu ánimo hoy?</h3>
+          </div>
+          <button type="button" class="icon-btn-sm" data-close="modal-wizard">✕</button>
+        </div>
+        <div class="wizard-progress"><div id="wizard-bar" class="wizard-bar" style="width:25%"></div></div>
+        <div id="wizard-body" class="stack-md"></div>
+        <div class="row-between gap-sm">
+          <button type="button" id="btn-wizard-prev" class="btn btn-secondary">Atrás</button>
+          <button type="button" id="btn-wizard-next" class="btn btn-primary">Siguiente →</button>
+        </div>
+      </div>
     </div>
 
     <!-- Bottom Sheet: Bad Habit / Trigger Log -->
@@ -411,6 +502,48 @@
           <textarea id="goal-details" rows="3" maxlength="800" placeholder="Detalles que quieras que tome en cuenta en tu próximo plan semanal"></textarea>
         </label>
         <button type="submit" class="btn btn-primary btn-block">Guardar enfoque</button>
+      </form>
+    </div>
+
+    <!-- Bottom Sheet: New / Edit Therapy Session -->
+    <div id="modal-session" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="modal-session"></div>
+      <form id="session-form" class="sheet stack-md">
+        <div class="row-between">
+          <h3 id="session-modal-title">Registrar sesión</h3>
+          <button type="button" class="icon-btn-sm" data-close="modal-session">✕</button>
+        </div>
+        <input type="hidden" id="session-id" />
+        <div class="grid-2">
+          <label class="field">
+            <span>Fecha de la sesión</span>
+            <input id="session-date" type="date" required />
+          </label>
+          <label class="field">
+            <span>Ánimo al salir (1–5)</span>
+            <select id="session-mood-after">
+              <option value="">Opcional</option>
+              <option value="1">1 — Muy bajo</option>
+              <option value="2">2 — Bajo</option>
+              <option value="3">3 — Neutro</option>
+              <option value="4">4 — Mejor</option>
+              <option value="5">5 — Aliviado / bien</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Temas clave trabajados</span>
+          <textarea id="session-topics" rows="3" required maxlength="1000" placeholder="Resumen breve en tus palabras de lo que conversaron"></textarea>
+        </label>
+        <label class="field">
+          <span>Herramientas o tareas acordadas (una por línea)</span>
+          <textarea id="session-tools" rows="3" maxlength="1000" placeholder="Ej. Caminar 10 min sin celular cuando suba la ansiedad&#10;Escribir qué está bajo mi control"></textarea>
+        </label>
+        <label class="field">
+          <span>Temas o preguntas para la próxima sesión (opcional)</span>
+          <textarea id="session-next" rows="2" maxlength="1000" placeholder="Cosas que quieras retomar en tu siguiente cita"></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar sesión</button>
       </form>
     </div>
 
