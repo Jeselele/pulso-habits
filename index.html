@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Pulso" />
+  <title>Pulso — Habit Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Auth Screen -->
+    <section id="auth-view" class="auth-view hidden" aria-label="Inicio de sesión">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <img src="./icons/icon.svg" alt="" class="brand-logo" />
+          <div>
+            <h1>Pulso</h1>
+            <p class="muted">Registro privado de hábitos, metas y plan semanal</p>
+          </div>
+        </div>
+
+        <div class="auth-tabs" role="tablist">
+          <button type="button" id="tab-signin" class="seg-btn active" role="tab" aria-selected="true">Iniciar sesión</button>
+          <button type="button" id="tab-signup" class="seg-btn" role="tab" aria-selected="false">Primera vez</button>
+        </div>
+
+        <form id="auth-form" class="stack-md">
+          <label class="field">
+            <span>Correo</span>
+            <input id="auth-email" type="email" autocomplete="email" required placeholder="tu@correo.com" />
+          </label>
+          <label class="field">
+            <span>Contraseña</span>
+            <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required placeholder="Mínimo 8 caracteres" />
+          </label>
+          <p id="auth-message" class="form-msg hidden" role="status"></p>
+          <button type="submit" id="auth-submit" class="btn btn-primary btn-block">Entrar</button>
+        </form>
+
+        <p class="auth-hint muted">
+          Tus datos se guardan primero en tu dispositivo (funciona sin conexión) y se sincronizan de forma privada al recuperar señal.
+        </p>
+      </div>
+    </section>
+
+    <!-- Main App -->
+    <div id="main-view" class="main-view hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <img src="./icons/icon.svg" alt="" class="topbar-logo" />
+          <div>
+            <div class="topbar-title">Pulso</div>
+            <div id="sync-pill" class="sync-pill online">
+              <span class="dot"></span>
+              <span id="sync-text">Sincronizado</span>
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-discreet" class="icon-btn" title="Modo discreto" aria-pressed="false">
+            <span id="discreet-icon">👁️</span>
+          </button>
+          <button type="button" id="btn-sync" class="icon-btn" title="Sincronizar ahora">↻</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- TAB 1: HOY -->
+        <section id="panel-today" class="panel active" aria-label="Hoy">
+          <div class="date-nav card-flat">
+            <button type="button" id="btn-prev-day" class="icon-btn-sm" aria-label="Día anterior">‹</button>
+            <div class="date-center">
+              <div id="today-label" class="date-title">Hoy</div>
+              <div id="today-sub" class="muted small"></div>
+            </div>
+            <button type="button" id="btn-next-day" class="icon-btn-sm" aria-label="Día siguiente">›</button>
+          </div>
+
+          <div class="summary-strip">
+            <div class="stat-mini">
+              <span class="muted small">Buenos hoy</span>
+              <strong id="today-good-ratio">0 / 0</strong>
+            </div>
+            <div class="stat-mini">
+              <span class="muted small">Control hoy</span>
+              <strong id="today-bad-status">Limpio</strong>
+            </div>
+            <div class="stat-mini">
+              <span class="muted small">Cumplimiento</span>
+              <strong id="today-pct">0%</strong>
+            </div>
+          </div>
+
+          <div class="section-head">
+            <h2>Buenos hábitos</h2>
+            <span class="muted small">1 toque para marcar</span>
+          </div>
+          <div id="good-habits-list" class="habit-list"></div>
+
+          <div class="section-head">
+            <h2>Hábitos a reducir</h2>
+            <span id="bad-section-hint" class="muted small">Toca para registrar + detonante</span>
+          </div>
+          <div id="bad-habits-list" class="habit-list"></div>
+
+          <div class="section-head">
+            <h2>Check-in del día</h2>
+            <span class="muted small">Opcional · auto-guardado</span>
+          </div>
+          <div class="card stack-md">
+            <div class="checkin-row">
+              <div>
+                <div class="small muted">Energía (1–5)</div>
+                <div id="energy-picker" class="energy-picker">
+                  <button type="button" data-energy="1" class="chip-btn">1</button>
+                  <button type="button" data-energy="2" class="chip-btn">2</button>
+                  <button type="button" data-energy="3" class="chip-btn">3</button>
+                  <button type="button" data-energy="4" class="chip-btn">4</button>
+                  <button type="button" data-energy="5" class="chip-btn">5</button>
+                </div>
+              </div>
+              <label class="field compact-field">
+                <span>Peso (kg)</span>
+                <input id="checkin-weight" type="number" step="0.1" min="35" max="200" placeholder="70.5" />
+              </label>
+            </div>
+            <label class="field">
+              <span>Nota rápida del día</span>
+              <textarea id="checkin-note" rows="2" placeholder="Cómo fue el día, entrenamiento, reflexión..."></textarea>
+            </label>
+            <div class="row-between">
+              <span id="checkin-saved-hint" class="muted small"></span>
+              <button type="button" id="btn-save-checkin" class="btn btn-secondary btn-sm">Guardar nota</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: PROGRESO -->
+        <section id="panel-progress" class="panel" aria-label="Progreso">
+          <div class="kpi-grid">
+            <div class="card kpi-card">
+              <span class="muted small">Buenos (7 días)</span>
+              <strong id="kpi-good-7d">—</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="muted small">Días limpios (7d)</span>
+              <strong id="kpi-clean-7d">—</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="muted small">Sesiones gym</span>
+              <strong id="kpi-gym-count">—</strong>
+            </div>
+            <div class="card kpi-card">
+              <span class="muted small">Último peso</span>
+              <strong id="kpi-weight">—</strong>
+            </div>
+          </div>
+
+          <div class="section-head">
+            <h2>Últimos 14 días</h2>
+            <span class="muted small">Constancia por hábito</span>
+          </div>
+          <div id="heatmap-list" class="card stack-sm"></div>
+
+          <div class="section-head">
+            <h2>Detonantes (30 días)</h2>
+            <span class="muted small">Patrones detectados</span>
+          </div>
+          <div id="triggers-box" class="card stack-sm"></div>
+
+          <div class="section-head">
+            <h2>Gimnasio (Calendar)</h2>
+            <span class="muted small">Tiempo, rutina y lugar</span>
+          </div>
+          <div id="gym-list" class="stack-sm"></div>
+
+          <div class="section-head">
+            <h2>Finanzas (Wallet)</h2>
+            <span class="muted small">Resumen de disciplina</span>
+          </div>
+          <div id="finance-box" class="stack-sm"></div>
+        </section>
+
+        <!-- TAB 3: METAS Y PLAN -->
+        <section id="panel-plan" class="panel" aria-label="Metas y Plan Semanal">
+          <div class="section-head">
+            <h2>Plan de acción semanal</h2>
+            <span id="plan-week-badge" class="badge"></span>
+          </div>
+          <div id="weekly-plan-box" class="card stack-md"></div>
+
+          <div class="section-head">
+            <h2>Mis enfoques y metas</h2>
+            <button type="button" id="btn-open-goal-modal" class="btn btn-primary btn-xs">+ Nuevo</button>
+          </div>
+          <div class="filter-bar" id="goal-filters">
+            <button type="button" class="chip-btn active" data-horizon="all">Todas</button>
+            <button type="button" class="chip-btn" data-horizon="weekly">Semana</button>
+            <button type="button" class="chip-btn" data-horizon="monthly">Mes</button>
+            <button type="button" class="chip-btn" data-horizon="long_term">Largo plazo</button>
+          </div>
+          <div id="goals-list" class="stack-sm"></div>
+        </section>
+
+        <!-- TAB 4: HÁBITOS Y AJUSTES -->
+        <section id="panel-habits" class="panel" aria-label="Hábitos y ajustes">
+          <div class="section-head">
+            <h2>Mis hábitos</h2>
+            <button type="button" id="btn-open-habit-modal" class="btn btn-primary btn-xs">+ Nuevo hábito</button>
+          </div>
+          <div id="manage-habits-list" class="stack-sm"></div>
+
+          <div class="section-head">
+            <h2>Sincronización y cuenta</h2>
+          </div>
+          <div class="card stack-md">
+            <div class="row-between">
+              <div>
+                <div class="strong">Estado de sincronización</div>
+                <div id="sync-detail" class="muted small">Todo al día</div>
+              </div>
+              <button type="button" id="btn-sync-now" class="btn btn-secondary btn-sm">Sincronizar</button>
+            </div>
+            <label class="toggle-row">
+              <span>Iniciar siempre en modo discreto</span>
+              <input id="pref-discreet-default" type="checkbox" />
+            </label>
+            <div class="row-between">
+              <span id="account-email" class="muted small"></span>
+              <button type="button" id="btn-signout" class="btn btn-danger btn-sm">Cerrar sesión</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Bottom Navigation -->
+      <nav class="bottom-nav" aria-label="Navegación principal">
+        <button type="button" class="nav-item active" data-tab="today">
+          <span class="nav-icon">✓</span>
+          <span>Hoy</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="progress">
+          <span class="nav-icon">◔</span>
+          <span>Progreso</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="plan">
+          <span class="nav-icon">◎</span>
+          <span>Plan</span>
+        </button>
+        <button type="button" class="nav-item" data-tab="habits">
+          <span class="nav-icon">⚙</span>
+          <span>Hábitos</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- Bottom Sheet: Bad Habit / Trigger Log -->
+    <div id="modal-bad-log" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="modal-bad-log"></div>
+      <div class="sheet stack-md">
+        <div class="row-between">
+          <h3 id="bad-modal-title">Registrar</h3>
+          <button type="button" class="icon-btn-sm" data-close="modal-bad-log">✕</button>
+        </div>
+
+        <div id="social-rule-section" class="stack-sm hidden">
+          <div class="small muted">Contexto</div>
+          <div class="pill-grid">
+            <button type="button" class="chip-btn" data-context="social">Social (dentro de regla)</button>
+            <button type="button" class="chip-btn" data-context="fuera_de_regla">Solo / fuera de regla</button>
+          </div>
+        </div>
+
+        <div id="count-section" class="row-between">
+          <span class="small muted">Veces en este día</span>
+          <div class="stepper">
+            <button type="button" id="btn-count-minus" class="icon-btn-sm">−</button>
+            <strong id="bad-modal-count">1</strong>
+            <button type="button" id="btn-count-plus" class="icon-btn-sm">+</button>
+          </div>
+        </div>
+
+        <div class="stack-sm">
+          <div class="small muted">Detonante principal (opcional)</div>
+          <div id="trigger-chips" class="pill-grid">
+            <button type="button" class="chip-btn" data-trigger="estres">Estrés</button>
+            <button type="button" class="chip-btn" data-trigger="aburrimiento">Aburrimiento</button>
+            <button type="button" class="chip-btn" data-trigger="noche_celular">Noche / Celular</button>
+            <button type="button" class="chip-btn" data-trigger="social">Social</button>
+            <button type="button" class="chip-btn" data-trigger="ansiedad">Ansiedad</button>
+            <button type="button" class="chip-btn" data-trigger="otro">Otro</button>
+          </div>
+        </div>
+
+        <label class="field">
+          <span>Nota breve (opcional)</span>
+          <input id="bad-modal-note" type="text" maxlength="240" placeholder="Qué pasó o qué evitar la próxima vez" />
+        </label>
+
+        <div class="row-between gap-sm">
+          <button type="button" id="btn-bad-clear" class="btn btn-secondary">Marcar limpio (0)</button>
+          <button type="button" id="btn-bad-save" class="btn btn-primary">Guardar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Sheet: New / Edit Habit -->
+    <div id="modal-habit" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="modal-habit"></div>
+      <form id="habit-form" class="sheet stack-md">
+        <div class="row-between">
+          <h3 id="habit-modal-title">Nuevo hábito</h3>
+          <button type="button" class="icon-btn-sm" data-close="modal-habit">✕</button>
+        </div>
+        <input type="hidden" id="habit-id" />
+        <label class="field">
+          <span>Nombre visible (puedes usar un código si es privado)</span>
+          <input id="habit-name" type="text" required maxlength="80" placeholder="Ej. Meditar, Alemán, Código X..." />
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>Tipo</span>
+            <select id="habit-kind">
+              <option value="good">Bueno (construir)</option>
+              <option value="bad">A reducir / evitar</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Modo de registro</span>
+            <select id="habit-mode">
+              <option value="boolean">Check 1 toque</option>
+              <option value="count">Contador + detonante</option>
+              <option value="social_rule">Regla social</option>
+            </select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>Categoría</span>
+            <select id="habit-category">
+              <option value="salud">Salud</option>
+              <option value="mente">Mente</option>
+              <option value="control">Control</option>
+              <option value="estudio">Estudio</option>
+              <option value="finanzas">Finanzas</option>
+              <option value="general">General</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Meta semanal (días)</span>
+            <input id="habit-target" type="number" min="0" max="7" value="7" />
+          </label>
+        </div>
+        <div class="grid-2">
+          <label class="toggle-row">
+            <span>Sensible (modo discreto)</span>
+            <input id="habit-sensitive" type="checkbox" />
+          </label>
+          <label class="field">
+            <span>Código discreto</span>
+            <input id="habit-discreet-label" type="text" maxlength="20" placeholder="Ej. C-05" />
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar hábito</button>
+      </form>
+    </div>
+
+    <!-- Bottom Sheet: New Goal / Focus -->
+    <div id="modal-goal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" data-close="modal-goal"></div>
+      <form id="goal-form" class="sheet stack-md">
+        <div class="row-between">
+          <h3>Nuevo enfoque o meta</h3>
+          <button type="button" class="icon-btn-sm" data-close="modal-goal">✕</button>
+        </div>
+        <label class="field">
+          <span>Qué quieres lograr o en qué enfocarte</span>
+          <input id="goal-title" type="text" required maxlength="140" placeholder="Ej. Dormir antes de las 23:30, avanzar tesis..." />
+        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>Horizonte</span>
+            <select id="goal-horizon">
+              <option value="weekly">Esta semana</option>
+              <option value="monthly">Este mes</option>
+              <option value="long_term">Largo plazo</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Área</span>
+            <select id="goal-area">
+              <option value="bienestar">Bienestar</option>
+              <option value="gym">Gimnasio</option>
+              <option value="tesis">Tesis</option>
+              <option value="aleman">Alemán</option>
+              <option value="finanzas">Finanzas</option>
+              <option value="relaciones">Relaciones</option>
+              <option value="otro">Otro</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Detalle o criterio de éxito (opcional)</span>
+          <textarea id="goal-details" rows="3" maxlength="800" placeholder="Detalles que quieras que tome en cuenta en tu próximo plan semanal"></textarea>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar enfoque</button>
+      </form>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <!-- Pinned Supabase JS v2 UMD bundle (cached by sw.js for offline use) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
