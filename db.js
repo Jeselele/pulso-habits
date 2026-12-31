@@ -1,6 +1,6 @@
-// Offline-first IndexedDB storage + mutation outbox for Pulso PWA
+// Offline-first IndexedDB storage + mutation outbox for Pulso PWA v2
 const DB_NAME = "pulso_offline_v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = [
   "habits",
@@ -10,6 +10,7 @@ const STORES = [
   "gym_sessions",
   "finance_snapshots",
   "weekly_plans",
+  "therapy_sessions",
   "outbox",
   "meta"
 ];
@@ -111,7 +112,7 @@ export async function queueMutation(op) {
   const entry = {
     opId,
     table: op.table,
-    action: op.action, // 'upsert' | 'delete'
+    action: op.action,
     payload: op.payload,
     onConflict: op.onConflict || null,
     createdAt: new Date().toISOString()
