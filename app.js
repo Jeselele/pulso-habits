@@ -10,8 +10,8 @@ import {
   getOutbox,
   removeOutboxItem
 } from "./db.js";
+import { buildXlsxBlob } from "./xlsx-export.js";
 
-// Initialize Supabase client (UMD global from cdn.jsdelivr.net)
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     persistSession: true,
@@ -20,11 +20,11 @@ const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, 
   }
 });
 
-// App state
 const state = {
   user: null,
   authMode: "signin",
   activeTab: "today",
+  planSubTab: "plan",
   selectedDate: getLocalDateISO(),
   discreetMode: false,
   goalFilter: "all",
@@ -36,6 +36,7 @@ const state = {
   gymSessions: [],
   financeSnapshots: [],
   weeklyPlans: [],
+  therapySessions: [],
   outboxCount: 0,
   lastSyncAt: null,
   badModal: {
@@ -43,6 +44,10 @@ const state = {
     count: 1,
     contextTag: null,
     triggerTag: null
+  },
+  wizard: {
+    step: 0,
+    newFocusText: ""
   }
 };
 
@@ -53,6 +58,54 @@ const TRIGGER_LABELS = {
   social: "Social",
   ansiedad: "Ansiedad",
   otro: "Otro"
+};
+
+const MOOD_LABELS = {
+  1: "😣 Muy bajo",
+  2: "😕 Bajo",
+  3: "😐 Neutro",
+  4: "🙂 Bien",
+  5: "😄 Excelente"
+};
+
+const MOOD_TAG_LABELS = {
+  tranquilo: "Tranquilo",
+  motivado: "Motivado",
+  agradecido: "Agradecido",
+  cansado: "Cansado",
+  estresado: "Estresado",
+  ansioso: "Ansioso",
+  bajoneado: "Bajoneado",
+  irritado: "Irritado"
+};
+
+const NEGATIVE_MOOD_TAGS = new Set(["estresado", "ansioso", "bajoneado", "irritado"]);
+
+const ACTION_RECIPES = {
+  ansioso: [
+    "Respiración 4-4-6 durante 2 minutos (inhala 4 s, sostén 4 s, exhala lento 6 s).",
+    "Anota en 3 líneas qué te preocupa hoy y separa lo que SÍ depende de ti hoy de lo que no."
+  ],
+  estresado: [
+    "Pausa de 10 minutos sin pantallas: toma agua, estira espalda/hombros y elige UNA sola prioridad.",
+    "Reduce el día al mínimo viable: cumple 1 hábito fácil (leer 5 páginas o skincare) para recuperar control."
+  ],
+  bajoneado: [
+    "Activa el cuerpo suave: caminata de 10 minutos afuera o ducha rápida para cambiar de estado.",
+    "Escribe a una persona de confianza o registra un tema breve para tu próxima sesión."
+  ],
+  irritado: [
+    "Haz una pausa de 5 minutos antes de responder mensajes o tomar decisiones.",
+    "Descarga la tensión en journaling o con una serie corta de movimiento físico."
+  ],
+  cansado: [
+    "Protege tu descanso hoy: deja el celular lejos de la cama y prioriza dormir más temprano.",
+    "Elige solo lo esencial hoy sin castigarte; mañana retomas con más energía."
+  ],
+  general_low: [
+    "Aléjate del celular 15 minutos para cortar detonantes automáticos de la noche.",
+    "Haz una sola micro-acción ganable hoy (agua, skincare o 5 minutos de lectura)."
+  ]
 };
 
 const HORIZON_LABELS = {
@@ -110,7 +163,7 @@ function showToast(msg) {
   el.textContent = msg;
   el.classList.remove("hidden");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.add("hidden"), 2400);
+  showToast._t = setTimeout(() => el.classList.add("hidden"), 2500);
 }
 
 function displayHabitName(habit) {
@@ -130,6 +183,67 @@ function getCheckinFor(dateIso) {
 
 function getGymForDate(dateIso) {
   return state.gymSessions.find((g) => g.session_date === dateIso) || null;
+}
+
+function isNegativeMood(checkin) {
+  if (!checkin) return false;
+  if (checkin.mood_score != null && checkin.mood_score <= 2) return true;
+  const tags = Array.isArray(checkin.mood_tags) ? checkin.mood_tags : [];
+  return tags.some((t) => NEGATIVE_MOOD_TAGS.has(t));
+}
+
+function getPersonalTherapyTools() {
+  const tools = [];
+  for (const s of state.therapySessions) {
+    const arr = Array.isArray(s.tools) ? s.tools : [];
+    for (const item of arr) {
+      const clean = String(item || "").trim();
+      if (clean && !tools.includes(clean)) tools.push(clean);
+    }
+  }
+  return tools.slice(0, 4);
+}
+
+function buildActionKitHtml(checkin) {
+  if (!isNegativeMood(checkin)) return "";
+  const tags = Array.isArray(checkin.mood_tags) ? checkin.mood_tags : [];
+  const personalTools = getPersonalTherapyTools();
+  const suggestions = [];
+
+  for (const t of tags) {
+    const list = ACTION_RECIPES[t];
+    if (list) {
+      for (const item of list) {
+        if (!suggestions.includes(item)) suggestions.push(item);
+      }
+    }
+  }
+  if (!suggestions.length) {
+    suggestions.push(...ACTION_RECIPES.general_low);
+  }
+
+  const toolsTitle = state.discreetMode ? "Tus herramientas guardadas" : "Tus herramientas de sesión";
+  const personalHtml = personalTools.length
+    ? `
+      <div class="stack-sm">
+        <div class="small strong" style="color:var(--good);">★ ${toolsTitle}</div>
+        ${personalTools.map((t) => `<div class="action-kit-item"><span>•</span><span>${escapeHtml(t)}</span></div>`).join("")}
+      </div>
+    `
+    : "";
+
+  return `
+    <div class="row-between">
+      <strong class="small" style="color:var(--warn);">Kit de acción rápida (ánimo bajo)</strong>
+      <span class="pill warn">1 paso a la vez</span>
+    </div>
+    ${personalHtml}
+    <div class="stack-sm">
+      <div class="small strong">Acciones prácticas sugeridas ahora</div>
+      ${suggestions.slice(0, 3).map((s) => `<div class="action-kit-item"><span>→</span><span>${escapeHtml(s)}</span></div>`).join("")}
+    </div>
+    <div class="muted small">Apoyo práctico de hábitos (no reemplaza orientación profesional).</div>
+  `;
 }
 
 function updateSyncIndicator(statusOverride = null) {
@@ -169,19 +283,31 @@ function updateSyncIndicator(statusOverride = null) {
 // Local Cache + Outbox Sync Engine
 // =========================================
 async function loadFromIndexedDB() {
-  const [habits, logs, checkins, goals, gymSessions, financeSnapshots, weeklyPlans, outbox, lastSyncAt, discreetDefault] =
-    await Promise.all([
-      getAll("habits"),
-      getAll("habit_logs"),
-      getAll("daily_checkins"),
-      getAll("goals"),
-      getAll("gym_sessions"),
-      getAll("finance_snapshots"),
-      getAll("weekly_plans"),
-      getOutbox(),
-      getMeta("lastSyncAt", null),
-      getMeta("discreetDefault", false)
-    ]);
+  const [
+    habits,
+    logs,
+    checkins,
+    goals,
+    gymSessions,
+    financeSnapshots,
+    weeklyPlans,
+    therapySessions,
+    outbox,
+    lastSyncAt,
+    discreetDefault
+  ] = await Promise.all([
+    getAll("habits"),
+    getAll("habit_logs"),
+    getAll("daily_checkins"),
+    getAll("goals"),
+    getAll("gym_sessions"),
+    getAll("finance_snapshots"),
+    getAll("weekly_plans"),
+    getAll("therapy_sessions"),
+    getOutbox(),
+    getMeta("lastSyncAt", null),
+    getMeta("discreetDefault", false)
+  ]);
 
   state.habits = habits.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   state.logs = logs;
@@ -190,6 +316,7 @@ async function loadFromIndexedDB() {
   state.gymSessions = gymSessions.sort((a, b) => b.session_date.localeCompare(a.session_date));
   state.financeSnapshots = financeSnapshots.sort((a, b) => b.period_end.localeCompare(a.period_end));
   state.weeklyPlans = weeklyPlans.sort((a, b) => b.week_start.localeCompare(a.week_start));
+  state.therapySessions = therapySessions.sort((a, b) => b.session_date.localeCompare(a.session_date));
   state.outboxCount = outbox.length;
   state.lastSyncAt = lastSyncAt;
   state.discreetMode = Boolean(discreetDefault);
@@ -244,18 +371,19 @@ async function syncAll({ silent = false } = {}) {
       return;
     }
 
-    const since90 = shiftDateISO(getLocalDateISO(), -90);
-    const [habitsRes, logsRes, checkinsRes, goalsRes, gymRes, finRes, plansRes] = await Promise.all([
+    const since120 = shiftDateISO(getLocalDateISO(), -120);
+    const [habitsRes, logsRes, checkinsRes, goalsRes, gymRes, finRes, plansRes, therapyRes] = await Promise.all([
       sb.from("habits").select("*").order("sort_order", { ascending: true }),
-      sb.from("habit_logs").select("*").gte("log_date", since90).order("log_date", { ascending: false }),
-      sb.from("daily_checkins").select("*").gte("log_date", since90).order("log_date", { ascending: false }),
+      sb.from("habit_logs").select("*").gte("log_date", since120).order("log_date", { ascending: false }),
+      sb.from("daily_checkins").select("*").gte("log_date", since120).order("log_date", { ascending: false }),
       sb.from("goals").select("*").order("created_at", { ascending: false }),
-      sb.from("gym_sessions").select("*").order("session_date", { ascending: false }).limit(60),
+      sb.from("gym_sessions").select("*").order("session_date", { ascending: false }).limit(80),
       sb.from("finance_snapshots").select("*").order("period_end", { ascending: false }).limit(12),
-      sb.from("weekly_plans").select("*").order("week_start", { ascending: false }).limit(12)
+      sb.from("weekly_plans").select("*").order("week_start", { ascending: false }).limit(12),
+      sb.from("therapy_sessions").select("*").order("session_date", { ascending: false }).limit(60)
     ]);
 
-    const firstErr = [habitsRes, logsRes, checkinsRes, goalsRes, gymRes, finRes, plansRes].find((r) => r.error)?.error;
+    const firstErr = [habitsRes, logsRes, checkinsRes, goalsRes, gymRes, finRes, plansRes, therapyRes].find((r) => r.error)?.error;
     if (firstErr) throw firstErr;
 
     await Promise.all([
@@ -265,7 +393,8 @@ async function syncAll({ silent = false } = {}) {
       replaceStore("goals", goalsRes.data || []),
       replaceStore("gym_sessions", gymRes.data || []),
       replaceStore("finance_snapshots", finRes.data || []),
-      replaceStore("weekly_plans", plansRes.data || [])
+      replaceStore("weekly_plans", plansRes.data || []),
+      replaceStore("therapy_sessions", therapyRes.data || [])
     ]);
 
     const nowIso = new Date().toISOString();
@@ -317,7 +446,6 @@ async function toggleGoodHabit(habit) {
     client_updated_at: nowIso
   };
 
-  // Update in-memory immediately for 0ms feel
   state.logs = state.logs.filter((l) => !(l.habit_id === habit.id && l.log_date === state.selectedDate));
   state.logs.push(record);
   renderToday();
@@ -388,6 +516,7 @@ async function saveBadHabitLog({ clear = false } = {}) {
   $("modal-bad-log").classList.add("hidden");
   renderToday();
   renderProgress();
+  if (!$("modal-wizard").classList.contains("hidden")) renderWizardStep();
 
   await applyLocalAndQueue({
     store: "habit_logs",
@@ -405,16 +534,21 @@ async function saveBadHabitLog({ clear = false } = {}) {
 
 async function saveDailyCheckin(overrides = {}) {
   const existing = getCheckinFor(state.selectedDate);
-  const weightVal = $("checkin-weight").value.trim();
-  const parsedWeight = weightVal ? Number(weightVal) : null;
+  const weightVal = overrides.weight_kg !== undefined ? overrides.weight_kg : $("checkin-weight").value.trim();
+  const parsedWeight = weightVal !== "" && weightVal !== null ? Number(weightVal) : null;
   const energy = overrides.energy !== undefined ? overrides.energy : (existing?.energy ?? null);
-  const quickNote = $("checkin-note").value.trim() || null;
+  const moodScore = overrides.mood_score !== undefined ? overrides.mood_score : (existing?.mood_score ?? null);
+  const moodTags = overrides.mood_tags !== undefined ? overrides.mood_tags : (Array.isArray(existing?.mood_tags) ? existing.mood_tags : []);
+  const quickNote = overrides.quick_note !== undefined ? overrides.quick_note : ($("checkin-note").value.trim() || null);
 
   const record = {
     id: existing?.id || crypto.randomUUID(),
     user_id: state.user.id,
     log_date: state.selectedDate,
     energy,
+    mood_score: moodScore,
+    mood_tags: moodTags,
+    mood_context: existing?.mood_context || null,
     weight_kg: Number.isFinite(parsedWeight) && parsedWeight > 30 && parsedWeight < 250 ? parsedWeight : null,
     quick_note: quickNote,
     client_updated_at: new Date().toISOString()
@@ -423,6 +557,7 @@ async function saveDailyCheckin(overrides = {}) {
   state.checkins = state.checkins.filter((c) => c.log_date !== state.selectedDate);
   state.checkins.push(record);
   $("checkin-saved-hint").textContent = "Guardado";
+  renderToday();
   renderProgress();
 
   await applyLocalAndQueue({
@@ -436,6 +571,7 @@ async function saveDailyCheckin(overrides = {}) {
       payload: record
     }
   });
+  return record;
 }
 
 async function saveHabitFromModal(e) {
@@ -495,23 +631,20 @@ async function toggleHabitActive(habit) {
   });
 }
 
-async function saveGoalFromModal(e) {
-  e.preventDefault();
+async function createGoal({ title, details = null, horizon = "weekly", area = "bienestar" }) {
   const nowIso = new Date().toISOString();
   const record = {
     id: crypto.randomUUID(),
     user_id: state.user.id,
-    title: $("goal-title").value.trim(),
-    details: $("goal-details").value.trim() || null,
-    horizon: $("goal-horizon").value,
-    area: $("goal-area").value,
+    title: title.trim(),
+    details: details ? details.trim() : null,
+    horizon,
+    area,
     status: "active",
     created_at: nowIso
   };
 
   state.goals.unshift(record);
-  $("modal-goal").classList.add("hidden");
-  $("goal-form").reset();
   renderPlanAndGoals();
 
   await applyLocalAndQueue({
@@ -524,6 +657,19 @@ async function saveGoalFromModal(e) {
       payload: record
     }
   });
+  return record;
+}
+
+async function saveGoalFromModal(e) {
+  e.preventDefault();
+  await createGoal({
+    title: $("goal-title").value,
+    details: $("goal-details").value,
+    horizon: $("goal-horizon").value,
+    area: $("goal-area").value
+  });
+  $("modal-goal").classList.add("hidden");
+  $("goal-form").reset();
   showToast("Enfoque guardado");
 }
 
@@ -568,6 +714,371 @@ async function togglePlanActionItem(plan, itemId) {
   });
 }
 
+async function saveSessionFromModal(e) {
+  e.preventDefault();
+  const idInput = $("session-id").value;
+  const existing = idInput ? state.therapySessions.find((s) => s.id === idInput) : null;
+  const toolsArr = $("session-tools").value
+    .split(/\r?\n/)
+    .map((l) => l.trim().replace(/^[-•*]\s*/, ""))
+    .filter(Boolean);
+  const moodAfterVal = $("session-mood-after").value;
+
+  const record = {
+    id: existing?.id || crypto.randomUUID(),
+    user_id: state.user.id,
+    session_date: $("session-date").value,
+    topics: $("session-topics").value.trim(),
+    tools: toolsArr,
+    next_session_notes: $("session-next").value.trim() || null,
+    mood_after: moodAfterVal ? Number(moodAfterVal) : null,
+    client_updated_at: new Date().toISOString()
+  };
+
+  state.therapySessions = state.therapySessions.filter((s) => s.id !== record.id);
+  state.therapySessions.push(record);
+  state.therapySessions.sort((a, b) => b.session_date.localeCompare(a.session_date));
+
+  $("modal-session").classList.add("hidden");
+  renderToday();
+  renderSessions();
+
+  await applyLocalAndQueue({
+    store: "therapy_sessions",
+    item: record,
+    op: {
+      table: "therapy_sessions",
+      action: "upsert",
+      dedupeKey: `session:${record.id}`,
+      payload: record
+    }
+  });
+  showToast(existing ? "Sesión actualizada" : "Sesión guardada");
+}
+
+// =========================================
+// Guided Daily Check-in Wizard
+// =========================================
+function openWizard() {
+  state.wizard = { step: 0, newFocusText: "" };
+  $("modal-wizard").classList.remove("hidden");
+  renderWizardStep();
+}
+
+function renderWizardStep() {
+  const step = state.wizard.step;
+  const body = $("wizard-body");
+  const prevBtn = $("btn-wizard-prev");
+  const nextBtn = $("btn-wizard-next");
+  const checkin = getCheckinFor(state.selectedDate);
+  const activeGood = state.habits.filter((h) => h.is_active && h.kind === "good");
+  const activeBad = state.habits.filter((h) => h.is_active && h.kind === "bad");
+
+  const titles = [
+    "¿Cómo está tu ánimo hoy?",
+    "¿Qué buenos hábitos cumpliste?",
+    "¿Hubo algún hábito a reducir?",
+    "Cierre rápido del día",
+    "Check-in completado"
+  ];
+
+  $("wizard-step-label").textContent = step < 4 ? `Paso ${step + 1} de 4` : "Resumen";
+  $("wizard-title").textContent = titles[step];
+  $("wizard-bar").style.width = `${Math.min(100, (step + 1) * 25)}%`;
+  prevBtn.classList.toggle("hidden", step === 0);
+  nextBtn.textContent = step === 3 ? "Finalizar ✓" : step === 4 ? "Cerrar" : "Siguiente →";
+
+  if (step === 0) {
+    const mood = checkin?.mood_score ?? null;
+    const tags = Array.isArray(checkin?.mood_tags) ? checkin.mood_tags : [];
+    const energy = checkin?.energy ?? null;
+    body.innerHTML = `
+      <div class="stack-sm">
+        <div class="small muted">Nivel general (1 = muy bajo, 5 = excelente)</div>
+        <div class="mood-picker" id="wiz-mood-picker">
+          ${[1, 2, 3, 4, 5].map((n) => {
+            const em = ["😣", "😕", "😐", "🙂", "😄"][n - 1];
+            return `<button type="button" class="mood-btn${mood === n ? " active" : ""}" data-mood="${n}"><span>${em}</span><small>${n}</small></button>`;
+          }).join("")}
+        </div>
+      </div>
+      <div class="stack-sm">
+        <div class="small muted">¿Qué emociones describes mejor hoy?</div>
+        <div class="pill-grid" id="wiz-mtags">
+          ${Object.entries(MOOD_TAG_LABELS).map(([k, lbl]) =>
+            `<button type="button" class="chip-btn${tags.includes(k) ? " active" : ""}" data-mtag="${k}">${lbl}</button>`
+          ).join("")}
+        </div>
+      </div>
+      <div class="stack-sm">
+        <div class="small muted">Energía física (1–5)</div>
+        <div class="energy-picker" id="wiz-energy">
+          ${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="chip-btn${energy === n ? " active" : ""}" data-energy="${n}">${n}</button>`).join("")}
+        </div>
+      </div>
+    `;
+
+    body.querySelectorAll("#wiz-mood-picker .mood-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        await saveDailyCheckin({ mood_score: Number(b.dataset.mood) });
+        renderWizardStep();
+      });
+    });
+    body.querySelectorAll("#wiz-mtags .chip-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        const tag = b.dataset.mtag;
+        const curr = Array.isArray(getCheckinFor(state.selectedDate)?.mood_tags)
+          ? [...getCheckinFor(state.selectedDate).mood_tags]
+          : [];
+        const next = curr.includes(tag) ? curr.filter((x) => x !== tag) : [...curr, tag];
+        await saveDailyCheckin({ mood_tags: next });
+        renderWizardStep();
+      });
+    });
+    body.querySelectorAll("#wiz-energy .chip-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        await saveDailyCheckin({ energy: Number(b.dataset.energy) });
+        renderWizardStep();
+      });
+    });
+  } else if (step === 1) {
+    body.innerHTML = `<div class="habit-list" id="wiz-good-list"></div>`;
+    const list = body.querySelector("#wiz-good-list");
+    for (const h of activeGood) {
+      const log = getLogFor(h.id, state.selectedDate);
+      const done = Boolean(log && log.completed);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `habit-card${done ? " done-good" : ""}`;
+      btn.innerHTML = `
+        <div class="habit-main"><div class="habit-name">${escapeHtml(displayHabitName(h))}</div></div>
+        <div class="check-circle">${done ? "✓" : ""}</div>
+      `;
+      btn.addEventListener("click", async () => {
+        await toggleGoodHabit(h);
+        renderWizardStep();
+      });
+      list.appendChild(btn);
+    }
+  } else if (step === 2) {
+    body.innerHTML = `
+      <p class="small muted" style="margin:0;">Si el día estuvo limpio, solo avanza a Siguiente. Si ocurrió alguno, tócalo para registrar el detonante.</p>
+      <div class="habit-list" id="wiz-bad-list"></div>
+    `;
+    const list = body.querySelector("#wiz-bad-list");
+    for (const h of activeBad) {
+      const log = getLogFor(h.id, state.selectedDate);
+      const logged = Boolean(log && log.completed && (log.count || 0) > 0);
+      const isSocialOk = logged && h.tracking_mode === "social_rule" && log.context_tag === "social";
+      const badgeText = isSocialOk ? "Social ✓" : logged ? (h.tracking_mode === "social_rule" ? "Fuera de regla" : `${log.count}×`) : "Limpio";
+      const cls = isSocialOk ? " logged-social" : logged ? " logged-bad" : "";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `habit-card${cls}`;
+      btn.innerHTML = `
+        <div class="habit-main">
+          <div class="habit-name">${escapeHtml(displayHabitName(h))}</div>
+          ${log?.trigger_tag ? `<div class="habit-meta"><span class="pill warn">${escapeHtml(TRIGGER_LABELS[log.trigger_tag] || log.trigger_tag)}</span></div>` : ""}
+        </div>
+        <div class="bad-badge">${badgeText}</div>
+      `;
+      btn.addEventListener("click", () => openBadHabitModal(h));
+      list.appendChild(btn);
+    }
+  } else if (step === 3) {
+    body.innerHTML = `
+      <label class="field">
+        <span>Peso corporal hoy (kg, opcional)</span>
+        <input id="wiz-weight" type="number" step="0.1" min="35" max="200" value="${escapeHtml(checkin?.weight_kg ?? "")}" placeholder="70.5" />
+      </label>
+      <label class="field">
+        <span>¿Qué te deja hoy o qué agradeces? (opcional)</span>
+        <textarea id="wiz-note" rows="3" placeholder="1 o 2 líneas bastan...">${escapeHtml(checkin?.quick_note ?? "")}</textarea>
+      </label>
+      <label class="field">
+        <span>¿Algún enfoque nuevo para esta semana? (opcional)</span>
+        <input id="wiz-focus" type="text" maxlength="140" value="${escapeHtml(state.wizard.newFocusText)}" placeholder="Se guarda directo en tus metas semanales" />
+      </label>
+    `;
+  } else {
+    const goodDone = activeGood.filter((h) => getLogFor(h.id, state.selectedDate)?.completed).length;
+    const kitHtml = buildActionKitHtml(checkin);
+    body.innerHTML = `
+      <div class="card stack-sm">
+        <div class="row-between">
+          <span class="muted small">Buenos hábitos</span>
+          <strong>${goodDone} / ${activeGood.length}</strong>
+        </div>
+        <div class="row-between">
+          <span class="muted small">Ánimo registrado</span>
+          <strong>${checkin?.mood_score ? MOOD_LABELS[checkin.mood_score] : "Sin registrar"}</strong>
+        </div>
+      </div>
+      ${kitHtml ? `<div class="action-kit">${kitHtml}</div>` : `<div class="card small" style="border-color:rgba(52,211,153,0.4);">¡Buen cierre! Todo quedó guardado en tu dispositivo y se sincroniza automáticamente.</div>`}
+    `;
+  }
+}
+
+async function handleWizardNext() {
+  if (state.wizard.step === 3) {
+    const w = $("wiz-weight")?.value.trim() ?? "";
+    const n = $("wiz-note")?.value.trim() || null;
+    const focus = $("wiz-focus")?.value.trim() || "";
+    state.wizard.newFocusText = focus;
+    await saveDailyCheckin({ weight_kg: w, quick_note: n });
+    if (focus) {
+      await createGoal({ title: focus, horizon: "weekly", area: "bienestar" });
+    }
+    state.wizard.step = 4;
+    renderWizardStep();
+    showToast("Check-in guardado");
+    return;
+  }
+  if (state.wizard.step === 4) {
+    $("modal-wizard").classList.add("hidden");
+    return;
+  }
+  state.wizard.step += 1;
+  renderWizardStep();
+}
+
+// =========================================
+// Excel (.xlsx) Backup Export (Offline)
+// =========================================
+function exportExcelBackup() {
+  const habitById = Object.fromEntries(state.habits.map((h) => [h.id, h]));
+  const today = getLocalDateISO();
+
+  const sheets = [
+    {
+      name: "Resumen",
+      rows: [
+        ["Campo", "Valor"],
+        ["App", "Pulso — Habit Tracker"],
+        ["Fecha respaldo", new Date().toLocaleString("es-EC")],
+        ["Habitos", state.habits.length],
+        ["Registros diarios", state.logs.length],
+        ["Checkins y animo", state.checkins.length],
+        ["Sesiones gimnasio", state.gymSessions.length],
+        ["Snapshots finanzas", state.financeSnapshots.length],
+        ["Metas y enfoques", state.goals.length],
+        ["Planes semanales", state.weeklyPlans.length],
+        ["Sesiones psicologa", state.therapySessions.length]
+      ]
+    },
+    {
+      name: "Habitos",
+      rows: [
+        ["Nombre", "Tipo", "Modo", "Categoria", "Meta_Semanal", "Sensible", "Codigo_Discreto", "Activo"],
+        ...state.habits.map((h) => [
+          h.name, h.kind, h.tracking_mode, h.category, h.target_per_week,
+          h.is_sensitive ? "Si" : "No", h.discreet_label || "", h.is_active ? "Si" : "No"
+        ])
+      ]
+    },
+    {
+      name: "Registro_Diario",
+      rows: [
+        ["Fecha", "Habito", "Tipo", "Completado", "Conteo", "Contexto", "Detonante", "Nota", "Fuente"],
+        ...[...state.logs]
+          .sort((a, b) => b.log_date.localeCompare(a.log_date))
+          .map((l) => {
+            const h = habitById[l.habit_id];
+            return [
+              l.log_date,
+              h?.name || l.habit_id,
+              h?.kind || "",
+              l.completed ? "Si" : "No",
+              l.count ?? 0,
+              l.context_tag || "",
+              l.trigger_tag || "",
+              l.note || "",
+              l.source || "pwa"
+            ];
+          })
+      ]
+    },
+    {
+      name: "Animo_y_Checkins",
+      rows: [
+        ["Fecha", "Animo_1a5", "Emociones", "Energia_1a5", "Peso_kg", "Nota"],
+        ...[...state.checkins]
+          .sort((a, b) => b.log_date.localeCompare(a.log_date))
+          .map((c) => [
+            c.log_date,
+            c.mood_score ?? "",
+            Array.isArray(c.mood_tags) ? c.mood_tags.join(", ") : "",
+            c.energy ?? "",
+            c.weight_kg ?? "",
+            c.quick_note || ""
+          ])
+      ]
+    },
+    {
+      name: "Gimnasio_Calendar",
+      rows: [
+        ["Fecha", "Titulo", "Enfoque", "Duracion_min", "Ubicacion", "Gym_Habitual", "Con_Amigos", "Resumen_Rutina"],
+        ...state.gymSessions.map((g) => [
+          g.session_date, g.title, g.focus_area || "", g.duration_minutes,
+          g.location_name, g.is_usual_gym ? "Si" : "No", g.with_friends ? "Si" : "No", g.routine_summary || ""
+        ])
+      ]
+    },
+    {
+      name: "Finanzas_Wallet",
+      rows: [
+        ["Periodo", "Inicio", "Fin", "Dias_Activos", "Total_USD", "Necesario_USD", "Gusto_USD", "Fijo_USD", "Notas"],
+        ...state.financeSnapshots.map((f) => [
+          f.period_label, f.period_start, f.period_end, f.days_logged,
+          Number(f.total_expenses_usd), Number(f.necesario_usd), Number(f.gusto_usd), Number(f.fijo_usd), f.notes || ""
+        ])
+      ]
+    },
+    {
+      name: "Metas_y_Enfoques",
+      rows: [
+        ["Titulo", "Horizonte", "Area", "Estado", "Semana", "Detalle"],
+        ...state.goals.map((g) => [g.title, g.horizon, g.area, g.status, g.week_label || "", g.details || ""])
+      ]
+    },
+    {
+      name: "Planes_Semanales",
+      rows: [
+        ["Semana", "Inicio", "Fin", "Resumen", "Acciones", "Enfoque_Agenda"],
+        ...state.weeklyPlans.map((p) => [
+          p.week_label, p.week_start, p.week_end, p.summary,
+          (p.action_items || []).map((a) => `${a.done ? "[x]" : "[ ]"} ${a.text}`).join(" | "),
+          p.calendar_focus || ""
+        ])
+      ]
+    },
+    {
+      name: "Sesiones_Psicologa",
+      rows: [
+        ["Fecha", "Temas_Trabajados", "Herramientas_Acordadas", "Proxima_Sesion", "Animo_Al_Salir"],
+        ...state.therapySessions.map((s) => [
+          s.session_date,
+          s.topics,
+          Array.isArray(s.tools) ? s.tools.join(" | ") : "",
+          s.next_session_notes || "",
+          s.mood_after ?? ""
+        ])
+      ]
+    }
+  ];
+
+  const blob = buildXlsxBlob(sheets);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Pulso_Respaldo_${today}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast("Respaldo Excel descargado");
+}
+
 // =========================================
 // Rendering
 // =========================================
@@ -575,6 +1086,7 @@ function renderAll() {
   renderToday();
   renderProgress();
   renderPlanAndGoals();
+  renderSessions();
   renderManageHabits();
   updateSyncIndicator();
 }
@@ -593,7 +1105,6 @@ function renderToday() {
   let badRuleBreaks = 0;
   const gymOnDate = getGymForDate(state.selectedDate);
 
-  // Good habits list
   const goodContainer = $("good-habits-list");
   goodContainer.innerHTML = "";
   for (const h of goodHabits) {
@@ -619,7 +1130,6 @@ function renderToday() {
     goodContainer.appendChild(btn);
   }
 
-  // Bad habits list
   const badContainer = $("bad-habits-list");
   badContainer.innerHTML = "";
   for (const h of badHabits) {
@@ -656,14 +1166,31 @@ function renderToday() {
     badContainer.appendChild(btn);
   }
 
-  // Top summary strip
+  const checkin = getCheckinFor(state.selectedDate);
   $("today-good-ratio").textContent = `${goodDone} / ${goodHabits.length}`;
   $("today-bad-status").textContent = badRuleBreaks === 0 ? "Limpio ✓" : `${badRuleBreaks} alerta${badRuleBreaks > 1 ? "s" : ""}`;
-  const pct = goodHabits.length ? Math.round((goodDone / goodHabits.length) * 100) : 0;
-  $("today-pct").textContent = `${pct}%`;
+  $("today-mood-summary").textContent = checkin?.mood_score ? MOOD_LABELS[checkin.mood_score].split(" ")[0] + ` ${checkin.mood_score}/5` : "—";
 
-  // Daily check-in values
-  const checkin = getCheckinFor(state.selectedDate);
+  // Mood buttons & tags
+  const mTags = Array.isArray(checkin?.mood_tags) ? checkin.mood_tags : [];
+  document.querySelectorAll("#mood-score-picker .mood-btn").forEach((b) => {
+    b.classList.toggle("active", Number(b.dataset.mood) === checkin?.mood_score);
+  });
+  document.querySelectorAll("#mood-tags-picker .chip-btn").forEach((b) => {
+    b.classList.toggle("active", mTags.includes(b.dataset.mtag));
+  });
+
+  // Action kit visibility
+  const kitEl = $("mood-action-kit");
+  const kitHtml = buildActionKitHtml(checkin);
+  if (kitHtml) {
+    kitEl.innerHTML = kitHtml;
+    kitEl.classList.remove("hidden");
+  } else {
+    kitEl.classList.add("hidden");
+    kitEl.innerHTML = "";
+  }
+
   $("checkin-weight").value = checkin?.weight_kg ?? "";
   $("checkin-note").value = checkin?.quick_note ?? "";
   $("checkin-saved-hint").textContent = checkin ? "Cargado" : "";
@@ -681,7 +1208,6 @@ function renderProgress() {
   const activeGood = state.habits.filter((h) => h.is_active && h.kind === "good");
   const activeBad = state.habits.filter((h) => h.is_active && h.kind === "bad");
 
-  // KPI 1: 7d good habit rate
   let possible7 = activeGood.length * 7;
   let done7 = 0;
   for (const d of last7) {
@@ -692,7 +1218,6 @@ function renderProgress() {
   }
   $("kpi-good-7d").textContent = possible7 ? `${Math.round((done7 / possible7) * 100)}%` : "—";
 
-  // KPI 2: Clean days in last 7d (no rule breaks)
   let cleanDays = 0;
   for (const d of last7) {
     const broke = activeBad.some((h) => {
@@ -705,16 +1230,33 @@ function renderProgress() {
   }
   $("kpi-clean-7d").textContent = `${cleanDays} / 7`;
 
-  // KPI 3: Gym count
-  $("kpi-gym-count").textContent = `${state.gymSessions.length} reg.`;
+  const mood7Vals = last7
+    .map((d) => getCheckinFor(d)?.mood_score)
+    .filter((v) => v != null);
+  $("kpi-mood-7d").textContent = mood7Vals.length
+    ? `${(mood7Vals.reduce((a, b) => a + b, 0) / mood7Vals.length).toFixed(1)} / 5`
+    : "Sin reg.";
 
-  // KPI 4: Latest weight
   const latestWeightCheckin = [...state.checkins]
     .filter((c) => c.weight_kg != null)
     .sort((a, b) => b.log_date.localeCompare(a.log_date))[0];
   $("kpi-weight").textContent = latestWeightCheckin ? `${latestWeightCheckin.weight_kg} kg` : "Sin reg.";
 
-  // 14-day heatmap
+  // Mood 14-day trend
+  const moodTrendEl = $("mood-trend-box");
+  const moodDots = last14.map((d) => {
+    const c = getCheckinFor(d);
+    let cls = "h-dot";
+    if (c?.mood_score != null) {
+      if (c.mood_score >= 4) cls += " good";
+      else if (c.mood_score === 3) cls += " neutral";
+      else cls += " bad";
+    }
+    return `<span class="${cls}" title="${d}${c?.mood_score ? ` · Ánimo ${c.mood_score}/5` : ""}"></span>`;
+  }).join("");
+  moodTrendEl.innerHTML = `<div class="heatmap-dots">${moodDots}</div>`;
+
+  // 14-day habit heatmap
   const heatEl = $("heatmap-list");
   heatEl.innerHTML = "";
   for (const h of state.habits.filter((x) => x.is_active)) {
@@ -745,7 +1287,7 @@ function renderProgress() {
     heatEl.appendChild(row);
   }
 
-  // Triggers breakdown (last 30 days)
+  // Triggers breakdown
   const triggerCounts = {};
   for (const l of state.logs) {
     if (l.log_date >= last30Start && l.completed && l.trigger_tag) {
@@ -755,7 +1297,7 @@ function renderProgress() {
   const triggerEntries = Object.entries(triggerCounts).sort((a, b) => b[1] - a[1]);
   const trigEl = $("triggers-box");
   if (!triggerEntries.length) {
-    trigEl.innerHTML = `<p class="muted small" style="margin:0;">Sin detonantes registrados en los últimos 30 días. Al marcar un hábito a reducir, elige el detonante para detectar patrones.</p>`;
+    trigEl.innerHTML = `<p class="muted small" style="margin:0;">Sin detonantes registrados en los últimos 30 días.</p>`;
   } else {
     const maxC = triggerEntries[0][1];
     trigEl.innerHTML = triggerEntries.map(([tag, cnt]) => `
@@ -769,7 +1311,8 @@ function renderProgress() {
     `).join("");
   }
 
-  // Gym sessions from Google Calendar
+  // Gym sessions
+  $("kpi-gym-count-sub").textContent = `${state.gymSessions.length} sesiones`;
   const gymEl = $("gym-list");
   if (!state.gymSessions.length) {
     gymEl.innerHTML = `<div class="card muted small">Aún no hay sesiones sincronizadas desde Google Calendar.</div>`;
@@ -790,7 +1333,7 @@ function renderProgress() {
     `).join("");
   }
 
-  // Finance snapshots from Wallet
+  // Finance snapshots
   const finEl = $("finance-box");
   if (!state.financeSnapshots.length) {
     finEl.innerHTML = `<div class="card muted small">Sin resúmenes financieros sincronizados todavía.</div>`;
@@ -851,7 +1394,6 @@ function renderPlanAndGoals() {
     }
   }
 
-  // Goals list
   const goalsEl = $("goals-list");
   const filtered = state.goals.filter((g) => state.goalFilter === "all" || g.horizon === state.goalFilter);
   goalsEl.innerHTML = "";
@@ -877,6 +1419,68 @@ function renderPlanAndGoals() {
     card.querySelector("button").addEventListener("click", () => toggleGoalDone(g));
     goalsEl.appendChild(card);
   }
+}
+
+function renderSessions() {
+  $("subtab-sessions").textContent = state.discreetMode ? "Notas S" : "Sesiones";
+  $("sessions-heading").textContent = state.discreetMode ? "Notas S (privado)" : "Sesiones con psicóloga";
+
+  const latestWithNext = state.therapySessions.find((s) => s.next_session_notes);
+  const callout = $("next-session-callout");
+  if (latestWithNext) {
+    callout.classList.remove("hidden");
+    callout.innerHTML = `
+      <div class="small strong" style="color:var(--accent);">Para llevar a tu próxima sesión</div>
+      <div class="small">${escapeHtml(latestWithNext.next_session_notes)}</div>
+    `;
+  } else {
+    callout.classList.add("hidden");
+  }
+
+  const listEl = $("sessions-list");
+  listEl.innerHTML = "";
+  if (!state.therapySessions.length) {
+    listEl.innerHTML = `<div class="card muted small">Aún no has registrado sesiones. Toca <strong>+ Sesión</strong> para guardar temas y herramientas acordadas.</div>`;
+    return;
+  }
+
+  for (const s of state.therapySessions) {
+    const tools = Array.isArray(s.tools) ? s.tools : [];
+    const card = document.createElement("div");
+    card.className = "card stack-sm";
+    card.innerHTML = `
+      <div class="row-between">
+        <strong>${escapeHtml(s.session_date)}</strong>
+        <div class="row-between">
+          ${s.mood_after ? `<span class="pill good">Al salir: ${s.mood_after}/5</span>` : ""}
+          <button type="button" class="btn btn-secondary btn-xs btn-edit-session">Editar</button>
+        </div>
+      </div>
+      <div class="small">${escapeHtml(s.topics)}</div>
+      ${tools.length ? `
+        <div class="stack-sm" style="gap:4px;">
+          <div class="small strong" style="color:var(--good);">Herramientas acordadas</div>
+          <ul class="small muted" style="margin:0;padding-left:18px;">
+            ${tools.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}
+          </ul>
+        </div>
+      ` : ""}
+      ${s.next_session_notes ? `<div class="small muted"><strong>Próxima cita:</strong> ${escapeHtml(s.next_session_notes)}</div>` : ""}
+    `;
+    card.querySelector(".btn-edit-session").addEventListener("click", () => openSessionModal(s));
+    listEl.appendChild(card);
+  }
+}
+
+function openSessionModal(session = null) {
+  $("session-modal-title").textContent = session ? "Editar sesión" : "Registrar sesión";
+  $("session-id").value = session?.id || "";
+  $("session-date").value = session?.session_date || getLocalDateISO();
+  $("session-mood-after").value = session?.mood_after ?? "";
+  $("session-topics").value = session?.topics || "";
+  $("session-tools").value = Array.isArray(session?.tools) ? session.tools.join("\n") : "";
+  $("session-next").value = session?.next_session_notes || "";
+  $("modal-session").classList.remove("hidden");
 }
 
 function renderManageHabits() {
@@ -1014,6 +1618,22 @@ function wireEvents() {
     });
   });
 
+  // Plan sub-tabs
+  $("subtab-plan").addEventListener("click", () => {
+    state.planSubTab = "plan";
+    $("subtab-plan").classList.add("active");
+    $("subtab-sessions").classList.remove("active");
+    $("subpanel-plan").classList.remove("hidden");
+    $("subpanel-sessions").classList.add("hidden");
+  });
+  $("subtab-sessions").addEventListener("click", () => {
+    state.planSubTab = "sessions";
+    $("subtab-sessions").classList.add("active");
+    $("subtab-plan").classList.remove("active");
+    $("subpanel-sessions").classList.remove("hidden");
+    $("subpanel-plan").classList.add("hidden");
+  });
+
   // Topbar actions
   $("btn-discreet").addEventListener("click", () => {
     state.discreetMode = !state.discreetMode;
@@ -1023,6 +1643,15 @@ function wireEvents() {
   });
   $("btn-sync").addEventListener("click", () => syncAll({ silent: false }));
   $("btn-sync-now").addEventListener("click", () => syncAll({ silent: false }));
+  $("btn-export-xlsx").addEventListener("click", exportExcelBackup);
+
+  // Guided check-in wizard
+  $("btn-start-wizard").addEventListener("click", openWizard);
+  $("btn-wizard-prev").addEventListener("click", () => {
+    state.wizard.step = Math.max(0, state.wizard.step - 1);
+    renderWizardStep();
+  });
+  $("btn-wizard-next").addEventListener("click", handleWizardNext);
 
   // Date switcher
   $("btn-prev-day").addEventListener("click", () => {
@@ -1036,12 +1665,27 @@ function wireEvents() {
     }
   });
 
-  // Daily check-in
+  // Quick Mood on Today
+  document.querySelectorAll("#mood-score-picker .mood-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      saveDailyCheckin({ mood_score: Number(btn.dataset.mood) });
+    });
+  });
+  document.querySelectorAll("#mood-tags-picker .chip-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.mtag;
+      const curr = Array.isArray(getCheckinFor(state.selectedDate)?.mood_tags)
+        ? [...getCheckinFor(state.selectedDate).mood_tags]
+        : [];
+      const next = curr.includes(tag) ? curr.filter((x) => x !== tag) : [...curr, tag];
+      saveDailyCheckin({ mood_tags: next });
+    });
+  });
+
+  // Daily energy & note
   document.querySelectorAll("#energy-picker .chip-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const val = Number(btn.dataset.energy);
-      document.querySelectorAll("#energy-picker .chip-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      saveDailyCheckin({ energy: val });
+      saveDailyCheckin({ energy: Number(btn.dataset.energy) });
     });
   });
   $("btn-save-checkin").addEventListener("click", () => {
@@ -1049,7 +1693,7 @@ function wireEvents() {
     showToast("Check-in guardado");
   });
 
-  // Bad habit modal controls
+  // Bad habit modal
   $("btn-count-minus").addEventListener("click", () => {
     state.badModal.count = Math.max(1, state.badModal.count - 1);
     $("bad-modal-count").textContent = String(state.badModal.count);
@@ -1076,7 +1720,7 @@ function wireEvents() {
   $("btn-bad-save").addEventListener("click", () => saveBadHabitLog({ clear: false }));
   $("btn-bad-clear").addEventListener("click", () => saveBadHabitLog({ clear: true }));
 
-  // Modals close
+  // Close modals
   document.querySelectorAll("[data-close]").forEach((el) => {
     el.addEventListener("click", () => $(el.dataset.close).classList.add("hidden"));
   });
@@ -1096,6 +1740,10 @@ function wireEvents() {
     });
   });
 
+  // Therapy session modal
+  $("btn-open-session-modal").addEventListener("click", () => openSessionModal(null));
+  $("session-form").addEventListener("submit", saveSessionFromModal);
+
   // Settings
   $("pref-discreet-default").addEventListener("change", async (e) => {
     const checked = e.target.checked;
@@ -1112,7 +1760,6 @@ function wireEvents() {
     showAuth();
   });
 
-  // Online / visibility auto-sync
   window.addEventListener("online", () => {
     updateSyncIndicator();
     syncAll({ silent: true });
